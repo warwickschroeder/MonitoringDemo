@@ -59,6 +59,8 @@ var simulatedCustomers = new SimulatedCustomers(endpointInstance);
 var cancellation = new CancellationTokenSource();
 var simulatedWork = simulatedCustomers.Run(cancellation.Token);
 
+Console.WriteLine("Simulating customers placing orders on a website");
+Console.WriteLine("1 sale/s");
 RunUserInterfaceLoop(simulatedCustomers);
 
 cancellation.Cancel();
@@ -69,29 +71,29 @@ await endpointInstance.Stop();
 
 void RunUserInterfaceLoop(SimulatedCustomers simulatedCustomers)
 {
-    while (true)
-    {
-        Console.Clear();
-        Console.WriteLine("Simulating customers placing orders on a website");
-        Console.WriteLine("Press [UP] to increase traffic");
-        Console.WriteLine("Press [DOWN] to decrease traffic");
-        Console.WriteLine("Press ESC to quit");
-        Console.WriteLine();
+  while (true)
+ {
+/* Console.Clear();
+Console.WriteLine("Simulating customers placing orders on a website");
+Console.WriteLine("Press [UP] to increase traffic");
+Console.WriteLine("Press [DOWN] to decrease traffic");
+Console.WriteLine("Press ESC to quit");
+Console.WriteLine(); */
 
-        simulatedCustomers.WriteState(Console.Out);
+//simulatedCustomers.WriteState(Console.Out);
 
-        var input = Console.ReadKey(true);
+/* var input = Console.ReadKey(true);
 
-        switch (input.Key)
-        {
-            case ConsoleKey.UpArrow:
-                simulatedCustomers.IncreaseTraffic();
-                break;
-            case ConsoleKey.DownArrow:
-                simulatedCustomers.DecreaseTraffic();
-                break;
-            case ConsoleKey.Escape:
-                return;
-        }
-    }
+switch (input.Key)
+{
+    case ConsoleKey.UpArrow:
+        simulatedCustomers.IncreaseTraffic();
+        break;
+    case ConsoleKey.DownArrow:
+        simulatedCustomers.DecreaseTraffic();
+        break;
+    case ConsoleKey.Escape:
+        return;
+} */
+  }
 }

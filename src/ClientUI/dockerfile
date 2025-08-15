@@ -1,0 +1,29 @@
+FROM mcr.microsoft.com/dotnet/sdk:9.0@sha256:3fcf6f1e809c0553f9feb222369f58749af314af6f063f389cbd2f913b4ad556 AS build
+WORKDIR /src
+
+# Copy all project files first for better layer caching
+COPY Messages/Messages.csproj Messages/
+COPY Shared/Shared.csproj Shared/
+COPY ClientUI/ClientUI.csproj ClientUI/
+
+# Clear any existing NuGet cache and restore dependencies
+RUN dotnet nuget locals all --clear
+RUN dotnet restore ClientUI/ClientUI.csproj
+
+# Copy all source code
+COPY Messages/ Messages/
+COPY Shared/ Shared/
+COPY ClientUI/ ClientUI/
+
+# Clean any existing artifacts that might contain Windows-specific paths
+RUN find . -name "bin" -type d -exec rm -rf {} + 2>/dev/null || true
+RUN find . -name "obj" -type d -exec rm -rf {} + 2>/dev/null || true
+
+# Build and publish the ClientUI project (without --no-restore since we cleaned obj folders)
+RUN dotnet publish ClientUI/ClientUI.csproj -c Release -o out
+
+# Build runtime image
+FROM mcr.microsoft.com/dotnet/aspnet:9.0@sha256:b4bea3a52a0a77317fa93c5bbdb076623f81e3e2f201078d89914da71318b5d8
+WORKDIR /app
+COPY --from=build /src/out .
+ENTRYPOINT ["dotnet", "ClientUI.dll"]

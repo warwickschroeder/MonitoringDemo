@@ -4,20 +4,20 @@ namespace ClientUI;
 
 class SimulatedCustomers(IEndpointInstance endpointInstance)
 {
-    public void WriteState(TextWriter output)
+    /* public void WriteState(TextWriter output)
     {
         output.WriteLine($"Sending {rate} orders / second");
-    }
+    } */
 
-    public void IncreaseTraffic()
-    {
-        rate += 1;
-    }
+    /*     public void IncreaseTraffic()
+        {
+            rate += 1;
+        }
 
-    public void DecreaseTraffic()
-    {
-        rate = rate != 0 ? rate-=1 : 0;
-    }
+        public void DecreaseTraffic()
+        {
+            rate = rate != 0 ? rate -= 1 : 0;
+        } */
 
     public async Task Run(CancellationToken cancellationToken = default)
     {
