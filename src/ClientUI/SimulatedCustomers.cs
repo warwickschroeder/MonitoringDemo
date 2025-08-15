@@ -6,14 +6,17 @@ class SimulatedCustomers(IEndpointInstance endpointInstance)
 {
     public void WriteState(TextWriter output)
     {
-        var trafficMode = highTrafficMode ? "High" : "Low";
-        output.WriteLine($"{trafficMode} traffic mode - sending {rate} orders / second");
+        output.WriteLine($"Sending {rate} orders / second");
     }
 
-    public void ToggleTrafficMode()
+    public void IncreaseTraffic()
     {
-        highTrafficMode = !highTrafficMode;
-        rate = highTrafficMode ? 8 : 1;
+        rate += 1;
+    }
+
+    public void DecreaseTraffic()
+    {
+        rate = rate != 0 ? rate-=1 : 0;
     }
 
     public async Task Run(CancellationToken cancellationToken = default)
@@ -60,8 +63,6 @@ class SimulatedCustomers(IEndpointInstance endpointInstance)
 
         return endpointInstance.Send(placeOrderCommand, cancellationToken);
     }
-
-    bool highTrafficMode;
 
     DateTime nextReset;
     int currentIntervalCount;

@@ -1,15 +1,28 @@
-﻿using System.Text.Json;
-using Billing;
+﻿using Billing;
 using Messages;
 using Microsoft.Extensions.DependencyInjection;
 using Shared;
+using System.Diagnostics;
+using System.Text.Json;
 
-Console.Title = "Failure rate (Billing)";
-Console.SetWindowSize(65, 15);
+const string EndpointName = "Billing";
 
-LoggingUtils.ConfigureLogging("Billing");
+LoggingUtils.ConfigureLogging(EndpointName);
 
-var endpointConfiguration = new EndpointConfiguration("Billing");
+// Get the name of the current process
+string currentProcessName = Process.GetCurrentProcess().ProcessName;
+
+// Get all processes with that name
+Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
+
+// The number of instances is the length of the array
+int instanceCount = runningInstances.Length;
+
+var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
+var instanceName = $"{EndpointName} - {instanceId}";
+Console.Title = instanceName;
+
+var endpointConfiguration = new EndpointConfiguration(EndpointName);
 endpointConfiguration.LimitMessageProcessingConcurrencyTo(4);
 
 var serializer = endpointConfiguration.UseSerialization<SystemJsonSerializer>();
@@ -21,7 +34,10 @@ serializer.Options(new JsonSerializerOptions
         }
 });
 
-endpointConfiguration.UseTransport<LearningTransport>();
+var transport = endpointConfiguration.UseTransport<RabbitMQTransport>();
+transport.UseConventionalRoutingTopology(QueueType.Quorum);
+transport.ConnectionString("host=10.0.10.230");
+endpointConfiguration.EnableInstallers();
 
 endpointConfiguration.Recoverability()
     .Delayed(delayed => delayed.NumberOfRetries(0));
@@ -30,8 +46,8 @@ endpointConfiguration.AuditProcessedMessagesTo("audit");
 endpointConfiguration.SendHeartbeatTo("Particular.ServiceControl");
 
 endpointConfiguration.UniquelyIdentifyRunningInstance()
-    .UsingCustomIdentifier(new Guid("1C62248E-2681-45A4-B44D-5CF93584BAD6"))
-    .UsingCustomDisplayName("original-instance");
+    .UsingCustomIdentifier(instanceId)
+    .UsingCustomDisplayName(instanceName);
 
 var metrics = endpointConfiguration.EnableMetrics();
 metrics.SendMetricDataToServiceControl(

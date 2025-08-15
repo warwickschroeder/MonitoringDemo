@@ -1,15 +1,28 @@
-﻿using System.Text.Json;
-using Messages;
+﻿using Messages;
 using Microsoft.Extensions.DependencyInjection;
 using Shared;
 using Shipping;
+using System.Diagnostics;
+using System.Text.Json;
 
-Console.Title = "Processing (Shipping)";
-Console.SetWindowSize(65, 15);
+const string EndpointName = "Shipping";
 
-LoggingUtils.ConfigureLogging("Shipping");
+LoggingUtils.ConfigureLogging(EndpointName);
 
-var endpointConfiguration = new EndpointConfiguration("Shipping");
+// Get the name of the current process
+string currentProcessName = Process.GetCurrentProcess().ProcessName;
+
+// Get all processes with that name
+Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
+
+// The number of instances is the length of the array
+int instanceCount = runningInstances.Length;
+
+var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
+var instanceName = $"{EndpointName} - {instanceId}";
+Console.Title = instanceName;
+
+var endpointConfiguration = new EndpointConfiguration(EndpointName);
 endpointConfiguration.LimitMessageProcessingConcurrencyTo(4);
 
 var serializer = endpointConfiguration.UseSerialization<SystemJsonSerializer>();
@@ -21,14 +34,17 @@ serializer.Options(new JsonSerializerOptions
         }
 });
 
-endpointConfiguration.UseTransport<LearningTransport>();
+var transport = endpointConfiguration.UseTransport<RabbitMQTransport>();
+transport.UseConventionalRoutingTopology(QueueType.Quorum);
+transport.ConnectionString("host=10.0.10.230");
+endpointConfiguration.EnableInstallers();
 
 endpointConfiguration.AuditProcessedMessagesTo("audit");
 endpointConfiguration.SendHeartbeatTo("Particular.ServiceControl");
 
 endpointConfiguration.UniquelyIdentifyRunningInstance()
-    .UsingCustomIdentifier(new Guid("BB8A8BAF-4187-455E-AAD2-211CD43267CB"))
-    .UsingCustomDisplayName("original-instance");
+    .UsingCustomIdentifier(instanceId)
+    .UsingCustomDisplayName(instanceName);
 
 var metrics = endpointConfiguration.EnableMetrics();
 metrics.SendMetricDataToServiceControl(

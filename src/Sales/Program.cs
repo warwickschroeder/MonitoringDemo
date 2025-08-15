@@ -1,31 +1,30 @@
-﻿using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using Messages;
+﻿using Messages;
 using Microsoft.Extensions.DependencyInjection;
 using Sales;
 using Shared;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
-Console.SetWindowSize(65, 15);
+const string EndpointName = "Sales";
 
-LoggingUtils.ConfigureLogging("Sales");
+LoggingUtils.ConfigureLogging(EndpointName);
 
-var instanceName = args.FirstOrDefault();
+// Get the name of the current process
+string currentProcessName = Process.GetCurrentProcess().ProcessName;
 
-if (string.IsNullOrEmpty(instanceName))
-{
-    Console.Title = "Processing (Sales)";
+// Get all processes with that name
+Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
 
-    instanceName = "original-instance";
-}
-else
-{
-    Console.Title = $"Sales - {instanceName}";
-}
+// The number of instances is the length of the array
+int instanceCount = runningInstances.Length;
 
-var instanceId = DeterministicGuid.Create("Sales", instanceName);
+var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
+var instanceName = $"{EndpointName} - {instanceId}";
+Console.Title = instanceName;
 
-var endpointConfiguration = new EndpointConfiguration("Sales");
+var endpointConfiguration = new EndpointConfiguration(EndpointName);
 endpointConfiguration.LimitMessageProcessingConcurrencyTo(4);
 
 var serializer = endpointConfiguration.UseSerialization<SystemJsonSerializer>();
@@ -37,7 +36,10 @@ serializer.Options(new JsonSerializerOptions
         }
 });
 
-endpointConfiguration.UseTransport<LearningTransport>();
+var transport = endpointConfiguration.UseTransport<RabbitMQTransport>();
+transport.UseConventionalRoutingTopology(QueueType.Quorum);
+transport.ConnectionString("host=10.0.10.230");
+endpointConfiguration.EnableInstallers();
 
 endpointConfiguration.AuditProcessedMessagesTo("audit");
 endpointConfiguration.SendHeartbeatTo("Particular.ServiceControl");
@@ -88,18 +90,5 @@ void RunUserInterfaceLoop(SimulationEffects state, string instanceName)
             case ConsoleKey.Escape:
                 return;
         }
-    }
-}
-
-static class DeterministicGuid
-{
-    public static Guid Create(params object[] data)
-    {
-        // use MD5 hash to get a 16-byte hash of the string
-        using var provider = MD5.Create();
-        var inputBytes = Encoding.Default.GetBytes(string.Concat(data));
-        var hashBytes = provider.ComputeHash(inputBytes);
-        // generate a guid from the hash:
-        return new Guid(hashBytes);
     }
 }
