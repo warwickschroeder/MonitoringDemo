@@ -6,7 +6,8 @@
       "Bash(Remove-Item -Path \"C:\\Users\\warwi\\source\\repos\\Warwick\\MonitoringDemo\\src\\Billing\\wwwroot\" -Recurse -Force)",
       "Bash(rm:*)",
       "Bash(dotnet run:*)",
-      "Bash(curl:*)"
+      "Bash(curl:*)",
+      "Bash(dotnet build:*)"
     ],
     "deny": [],
     "ask": []

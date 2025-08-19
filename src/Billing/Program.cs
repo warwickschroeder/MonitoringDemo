@@ -51,10 +51,8 @@ metrics.SendMetricDataToServiceControl(
 
 var simulationEffects = new SimulationEffects();
 
-// Set up the generic host
 var builder = WebApplication.CreateBuilder(args);
 
-// Configure Kestrel to listen on a specific port
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.ListenLocalhost(5050); // Billing service SignalR port
@@ -65,7 +63,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowMonitoringUI",
         builder => builder
-            .WithOrigins("http://localhost:5000", "null") 
+            .WithOrigins("http://localhost:5000") 
             .AllowAnyMethod()
             .AllowAnyHeader()
             .AllowCredentials());

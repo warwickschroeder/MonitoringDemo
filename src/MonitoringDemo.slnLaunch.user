@@ -9,6 +9,10 @@
       {
         "Path": "MonitoringUI\\MonitoringUI.csproj",
         "Action": "Start"
+      },
+      {
+        "Path": "Sales\\Sales.csproj",
+        "Action": "Start"
       }
     ]
   }

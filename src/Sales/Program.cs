@@ -1,29 +1,21 @@
-﻿using Messages;
-using Microsoft.Extensions.DependencyInjection;
+using Messages;
+using Microsoft.AspNetCore.SignalR;
 using Sales;
 using Shared;
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 const string EndpointName = "Sales";
 
-LoggingUtils.ConfigureLogging(EndpointName);
-
 // Get the name of the current process
 string currentProcessName = Process.GetCurrentProcess().ProcessName;
-
-// Get all processes with that name
 Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
-
-// The number of instances is the length of the array
 int instanceCount = runningInstances.Length;
-
 var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
 var instanceName = $"{EndpointName} - {instanceId}";
 Console.Title = instanceName;
 
+// Configure NServiceBus endpoint
 var endpointConfiguration = new EndpointConfiguration(EndpointName);
 endpointConfiguration.LimitMessageProcessingConcurrencyTo(4);
 
@@ -55,40 +47,117 @@ metrics.SendMetricDataToServiceControl(
 );
 
 var simulationEffects = new SimulationEffects();
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.ListenLocalhost(5051); // Sales service SignalR port
+});
+
+// Add services
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowMonitoringUI",
+        builder => builder
+            .WithOrigins("http://localhost:5000")
+            .AllowAnyMethod()
+            .AllowAnyHeader()
+            .AllowCredentials());
+});
+builder.Services.AddSignalR();
+builder.Services.AddSingleton(simulationEffects);
+
+// Register SimulationEffects with NServiceBus container (needed for PlaceOrderHandler)
 endpointConfiguration.RegisterComponents(cc => cc.AddSingleton(simulationEffects));
 
-var endpointInstance = await Endpoint.Start(endpointConfiguration);
+// Add NServiceBus
+builder.UseNServiceBus(endpointConfiguration);
 
-RunUserInterfaceLoop(simulationEffects, instanceName);
+// Build the application
+var app = builder.Build();
 
-await endpointInstance.Stop();
+// Configure the HTTP request pipeline
+app.UseCors("AllowMonitoringUI");
+app.UseRouting();
 
-void RunUserInterfaceLoop(SimulationEffects state, string instanceName)
+app.MapHub<SalesHub>("/saleshub");
+
+// Start the application
+await app.StartAsync();
+
+// Get the required services from the host
+var messageSession = app.Services.GetRequiredService<IMessageSession>();
+var logger = app.Services.GetRequiredService<ILogger<Program>>();
+var hubContext = app.Services.GetRequiredService<IHubContext<SalesHub>>();
+var ct = app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+
+// Redirect console output to SignalR
+var originalConsoleOut = Console.Out;
+var signalRWriter = new SignalRConsoleWriter(originalConsoleOut, hubContext);
+Console.SetOut(signalRWriter);
+
+Console.WriteLine("========================================");
+Console.WriteLine($"Sales Endpoint - {instanceId}");
+Console.WriteLine("========================================");
+Console.WriteLine("SignalR Hub available at: http://localhost:5051/saleshub");
+Console.WriteLine("Connect via Monitoring UI at: http://localhost:5000");
+Console.WriteLine("----------------------------------------");
+Console.WriteLine("Console Controls:");
+Console.WriteLine("  Press F to process messages faster");
+Console.WriteLine("  Press S to process messages slower");
+Console.WriteLine("  Press [CTRL+C] to exit");
+Console.WriteLine("========================================");
+
+// Send initial state
+using (var writer = new StringWriter())
 {
-    while (true)
+    simulationEffects.WriteState(writer);
+    await hubContext.Clients.All.SendAsync("StateUpdate", writer.ToString());
+}
+
+// Handle console input
+var consoleTask = Task.Run(async () =>
+{
+    while (!ct.IsCancellationRequested)
     {
-        Console.Clear();
-        Console.WriteLine($"Sales Endpoint - {instanceName}");
-        Console.WriteLine("Press F to process messages faster");
-        Console.WriteLine("Press S to process messages slower");
-
-        Console.WriteLine("Press ESC to quit");
-        Console.WriteLine();
-
-        state.WriteState(Console.Out);
+        if (!Console.KeyAvailable)
+        {
+            // Wait a short time before checking again
+            await Task.Delay(100, CancellationToken.None);
+            continue;
+        }
 
         var input = Console.ReadKey(true);
 
         switch (input.Key)
         {
             case ConsoleKey.F:
-                state.ProcessMessagesFaster();
+                simulationEffects.ProcessMessagesFaster();
+                simulationEffects.WriteState(Console.Out);
+                using (var writer = new StringWriter())
+                {
+                    simulationEffects.WriteState(writer);
+                    await hubContext.Clients.All.SendAsync("StateUpdate", writer.ToString());
+                }
                 break;
             case ConsoleKey.S:
-                state.ProcessMessagesSlower();
+                simulationEffects.ProcessMessagesSlower();
+                simulationEffects.WriteState(Console.Out);
+                using (var writer = new StringWriter())
+                {
+                    simulationEffects.WriteState(writer);
+                    await hubContext.Clients.All.SendAsync("StateUpdate", writer.ToString());
+                }
                 break;
-            case ConsoleKey.Escape:
-                return;
         }
     }
-}
+});
+
+// Wait for shutdown
+await app.WaitForShutdownAsync();
+
+// Restore original console output
+Console.SetOut(originalConsoleOut);
+
+await app.StopAsync();
