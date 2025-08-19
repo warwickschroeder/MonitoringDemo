@@ -272,6 +272,8 @@
                     return '/saleshub';
                 } else if (this.serviceType === 'shipping') {
                     return '/shippinghub';
+                } else if (this.serviceType === 'clientui') {
+                    return '/clientuihub';
                 }
                 return '/loghub'; // default fallback
             }
@@ -292,6 +294,11 @@
                         <button class="control-btn btn-increase" onclick="services['${this.containerId}'].processMessagesFaster()" disabled>Faster (F)</button>
                         <button class="control-btn btn-decrease" onclick="services['${this.containerId}'].processMessagesSlower()" disabled>Slower (S)</button>
                         <button class="control-btn btn-clear" onclick="services['${this.containerId}'].toggleDegradationSimulation()" disabled>Toggle Degradation (D)</button>
+                    `;
+                } else if (this.serviceType === 'clientui') {
+                    return `
+                        <button class="control-btn btn-increase" onclick="services['${this.containerId}'].increaseTraffic()" disabled>Increase Traffic (F)</button>
+                        <button class="control-btn btn-decrease" onclick="services['${this.containerId}'].decreaseTraffic()" disabled>Decrease Traffic (S)</button>
                     `;
                 }
                 return '';
@@ -469,6 +476,28 @@
                 }
             }
 
+            async increaseTraffic() {
+                if (this.connection && this.isConnected) {
+                    try {
+                        await this.connection.invoke("IncreaseTraffic");
+                    } catch (err) {
+                        console.error(err);
+                        this.appendToConsole(`Error: ${err.toString()}`);
+                    }
+                }
+            }
+
+            async decreaseTraffic() {
+                if (this.connection && this.isConnected) {
+                    try {
+                        await this.connection.invoke("DecreaseTraffic");
+                    } catch (err) {
+                        console.error(err);
+                        this.appendToConsole(`Error: ${err.toString()}`);
+                    }
+                }
+            }
+
             clearConsole() {
                 const console = document.getElementById(`${this.containerId}-console`);
                 console.innerHTML = '';
@@ -561,12 +590,14 @@
             const billingService = addNewService('Billing Service', 'http://localhost:5050', 'billing');
             const salesService = addNewService('Sales Service', 'http://localhost:5051', 'sales');
             const shippingService = addNewService('Shipping Service', 'http://localhost:5052', 'shipping');
+            const clientUIService = addNewService('ClientUI Service', 'http://localhost:5053', 'clientui');
             
             // Auto-connect after a short delay
             setTimeout(() => {
                 billingService.connect();
                 salesService.connect();
                 shippingService.connect();
+                clientUIService.connect();
             }, 1000);
         });
 
@@ -579,6 +610,8 @@
                             service.increaseFailureRate();
                         } else if (service.serviceType === 'sales' || service.serviceType === 'shipping') {
                             service.processMessagesFaster();
+                        } else if (service.serviceType === 'clientui') {
+                            service.increaseTraffic();
                         }
                     }
                 });
@@ -589,6 +622,8 @@
                             service.decreaseFailureRate();
                         } else if (service.serviceType === 'sales' || service.serviceType === 'shipping') {
                             service.processMessagesSlower();
+                        } else if (service.serviceType === 'clientui') {
+                            service.decreaseTraffic();
                         }
                     }
                 });

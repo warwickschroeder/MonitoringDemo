@@ -2,7 +2,7 @@ using Messages;
 
 namespace ClientUI;
 
-class SimulatedCustomers(IEndpointInstance endpointInstance)
+public class SimulatedCustomers(IMessageSession messageSession)
 {
     public void WriteState(TextWriter output)
     {
@@ -61,7 +61,7 @@ class SimulatedCustomers(IEndpointInstance endpointInstance)
             OrderId = Guid.NewGuid().ToString()
         };
 
-        return endpointInstance.Send(placeOrderCommand, cancellationToken);
+        return messageSession.Send(placeOrderCommand, cancellationToken);
     }
 
     DateTime nextReset;
