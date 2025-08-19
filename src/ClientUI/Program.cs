@@ -6,17 +6,10 @@ using System.Text.Json;
 
 const string EndpointName = "ClientUI";
 
-LoggingUtils.ConfigureLogging(EndpointName);
-
 // Get the name of the current process
 string currentProcessName = Process.GetCurrentProcess().ProcessName;
-
-// Get all processes with that name
 Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
-
-// The number of instances is the length of the array
 int instanceCount = runningInstances.Length;
-
 var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
 var instanceName = $"{EndpointName}  - {instanceId}";
 Console.Title = instanceName;
@@ -59,8 +52,6 @@ var simulatedCustomers = new SimulatedCustomers(endpointInstance);
 var cancellation = new CancellationTokenSource();
 var simulatedWork = simulatedCustomers.Run(cancellation.Token);
 
-Console.WriteLine("Simulating customers placing orders on a website");
-Console.WriteLine("1 sale/s");
 RunUserInterfaceLoop(simulatedCustomers);
 
 cancellation.Cancel();
@@ -73,16 +64,16 @@ void RunUserInterfaceLoop(SimulatedCustomers simulatedCustomers)
 {
   while (true)
  {
-/* Console.Clear();
+Console.Clear();
 Console.WriteLine("Simulating customers placing orders on a website");
 Console.WriteLine("Press [UP] to increase traffic");
 Console.WriteLine("Press [DOWN] to decrease traffic");
 Console.WriteLine("Press ESC to quit");
-Console.WriteLine(); */
+Console.WriteLine();
 
-//simulatedCustomers.WriteState(Console.Out);
+simulatedCustomers.WriteState(Console.Out);
 
-/* var input = Console.ReadKey(true);
+var input = Console.ReadKey(true);
 
 switch (input.Key)
 {
@@ -94,6 +85,6 @@ switch (input.Key)
         break;
     case ConsoleKey.Escape:
         return;
-} */
+}
   }
 }
