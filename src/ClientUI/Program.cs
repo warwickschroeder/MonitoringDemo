@@ -8,10 +8,8 @@ using System.Text.Json;
 const string EndpointName = "ClientUI";
 
 // Get the name of the current process
-string currentProcessName = Process.GetCurrentProcess().ProcessName;
-Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
-int instanceCount = runningInstances.Length;
-var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
+int instanceCount = 1;
+var instanceId = DeterministicGuid.Create(EndpointName, instanceCount);
 var instanceName = $"{EndpointName} - {instanceId}";
 Console.Title = instanceName;
 

@@ -32,7 +32,7 @@
 
         .services-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
             gap: 30px;
             max-width: 1800px;
             margin: 30px auto;
@@ -317,6 +317,44 @@
             color: #666;
             font-size: 1.1rem;
         }
+
+        .add-instance-controls {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin: 30px auto;
+            max-width: 1800px;
+        }
+
+        .add-instance-btn {
+            padding: 15px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            color: white;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        .add-instance-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+        }
+
+        .add-instance-btn.billing {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .add-instance-btn.sales {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        .add-instance-btn.shipping {
+            background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+        }
     </style>
 </head>
 <body>
@@ -348,7 +386,11 @@
         <!-- Service cards will be added here in 2x2 grid -->
     </div>
 
-    <button class="add-service-btn" onclick="addNewService()">+</button>
+    <div class="add-instance-controls">
+        <button class="add-instance-btn billing" onclick="addServiceInstance('billing')">+ Billing</button>
+        <button class="add-instance-btn sales" onclick="addServiceInstance('sales')">+ Sales</button>
+        <button class="add-instance-btn shipping" onclick="addServiceInstance('shipping')">+ Shipping</button>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.0/dist/browser/signalr.min.js"></script>
     <script>
@@ -718,21 +760,56 @@
             return monitor;
         }
 
-        // Add default services
-        document.addEventListener('DOMContentLoaded', () => {
-            // Add services in requested order: ClientUI, Sales, Billing, Shipping (2x2 grid)
-            const clientUIService = addNewService('ClientUI Service', 'http://localhost:5053', 'clientui');
-            const salesService = addNewService('Sales Service', 'http://localhost:5051', 'sales');
-            const billingService = addNewService('Billing Service', 'http://localhost:5050', 'billing');
-            const shippingService = addNewService('Shipping Service', 'http://localhost:5052', 'shipping');
+        // Instance counters for each service type
+        const instanceCounters = {
+            billing: 0,
+            sales: 0,
+            shipping: 0,
+            clientui: 0
+        };
+
+        // Base ports for each service type
+        const basePorts = {
+            billing: 5050,
+            sales: 5080, 
+            shipping: 5070,
+            clientui: 5053
+        };
+
+        function addServiceInstance(serviceType) {
+            const counter = instanceCounters[serviceType];
+            let serviceName, serviceUrl;
+            
+            if (serviceType === 'clientui') {
+                serviceName = 'ClientUI Service';
+                serviceUrl = `http://localhost:${basePorts[serviceType]}`;
+            } else {
+                instanceCounters[serviceType]++;
+                const instanceNumber = instanceCounters[serviceType];
+                const port = basePorts[serviceType] + instanceNumber - 1;
+                serviceName = `${serviceType.charAt(0).toUpperCase() + serviceType.slice(1)} Service #${instanceNumber}`;
+                serviceUrl = `http://localhost:${port}`;
+            }
+            
+            const service = addNewService(serviceName, serviceUrl, serviceType);
             
             // Auto-connect after a short delay
             setTimeout(() => {
-                clientUIService.connect();
-                salesService.connect();
-                billingService.connect();
-                shippingService.connect();
-            }, 1000);
+                service.connect();
+            }, 500);
+            
+            return service;
+        }
+
+        // Add default services
+        document.addEventListener('DOMContentLoaded', () => {
+            // Add ClientUI (single instance)
+            addServiceInstance('clientui');
+            
+            // Add initial instances of other services
+            addServiceInstance('sales');
+            addServiceInstance('billing');
+            addServiceInstance('shipping');
         });
 
         // Keyboard shortcuts (applies to all connected services)

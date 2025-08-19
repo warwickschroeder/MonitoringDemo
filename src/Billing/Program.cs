@@ -7,15 +7,37 @@ using System.Text.Json;
 
 const string EndpointName = "Billing";
 
-// Get the name of the current process
-string currentProcessName = Process.GetCurrentProcess().ProcessName;
-Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
-int instanceCount = runningInstances.Length;
-var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
+// Try to detect instance number more reliably
+int instanceCount = 1;
+var basePort = 5050;
+int instancePort = basePort;
+
+// Try ports sequentially until we find an available one
+for (int i = 0; i < 10; i++)
+{
+    instancePort = basePort + i;
+    try
+    {
+        // Try to bind to the port to see if it's available
+        var testListener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, instancePort);
+        testListener.Start();
+        testListener.Stop();
+        instanceCount = i + 1;
+        Console.WriteLine($"Instance #{instanceCount} - Using port {instancePort}");
+        break;
+    }
+    catch (System.Net.Sockets.SocketException)
+    {
+        Console.WriteLine($"Port {instancePort} is in use, trying next...");
+        continue;
+    }
+}
+
+var instanceId = DeterministicGuid.Create(EndpointName, instanceCount);
 var instanceName = $"{EndpointName} - {instanceId}";
 Console.Title = instanceName;
 
-// Configure the endpoint
+// Configure the endpoint (same name allows scale-out)
 var endpointConfiguration = new EndpointConfiguration(EndpointName);
 endpointConfiguration.LimitMessageProcessingConcurrencyTo(4);
 
@@ -53,9 +75,10 @@ var simulationEffects = new SimulationEffects();
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Configure Kestrel to listen on the detected available port
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.ListenLocalhost(5050); // Billing service SignalR port
+    options.ListenLocalhost(instancePort); // Dynamic Billing service SignalR port
 });
 
 // Add services
@@ -101,9 +124,9 @@ var signalRWriter = new SignalRConsoleWriter(originalConsoleOut, hubContext);
 Console.SetOut(signalRWriter);
 
 Console.WriteLine("========================================");
-Console.WriteLine($"Billing Endpoint - {instanceId}");
+Console.WriteLine($"Billing Endpoint - {instanceId} (Instance {instanceCount})");
 Console.WriteLine("========================================");
-Console.WriteLine("SignalR Hub available at: http://localhost:5050/loghub");
+Console.WriteLine($"SignalR Hub available at: http://localhost:{instancePort}/loghub");
 Console.WriteLine("Connect via Monitoring UI at: http://localhost:5000");
 Console.WriteLine("----------------------------------------");
 Console.WriteLine("Console Controls:");
