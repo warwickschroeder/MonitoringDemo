@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet new:*)",
+      "Bash(mkdir:*)",
+      "Bash(Remove-Item -Path \"C:\\Users\\warwi\\source\\repos\\Warwick\\MonitoringDemo\\src\\Billing\\wwwroot\" -Recurse -Force)",
+      "Bash(rm:*)",
+      "Bash(dotnet run:*)",
+      "Bash(curl:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
