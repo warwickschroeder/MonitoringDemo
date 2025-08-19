@@ -413,6 +413,16 @@
     <div class="dashboard-header">
         <h1>🚀 Service Monitoring Dashboard</h1>
         <p>Real-time monitoring and control for distributed services</p>
+        <p style="font-size: 0.9rem; margin-top: 8px; opacity: 0.9;">
+            <strong>Required services:</strong> Sales, Billing, Shipping (at least one instance each) | <strong>Optional:</strong> ClientUI
+        </p>
+        <div style="margin-top: 15px;">
+            <label style="display: inline-flex; align-items: center; background: rgba(255,255,255,0.2); padding: 8px 16px; border-radius: 20px;">
+                <input type="checkbox" id="autoDetectToggle" checked style="margin-right: 8px;">
+                <span style="font-weight: 600;">Auto-detect service instances</span>
+                <span id="autoDetectStatus" style="margin-left: 10px; padding: 2px 8px; background: #28a745; border-radius: 10px; font-size: 0.8rem;">Active</span>
+            </label>
+        </div>
     </div>
 
     <div class="monitoring-section">
@@ -537,11 +547,17 @@
             getServiceDisplayName() {
                 const names = {
                     clientui: 'ClientUI Service',
-                    sales: 'Sales Service',
+                    sales: 'Sales Service', 
                     billing: 'Billing Service',
                     shipping: 'Shipping Service'
                 };
-                return names[this.serviceType] || this.serviceType;
+                const baseName = names[this.serviceType] || this.serviceType;
+                
+                // Add "Required" indicator for essential services
+                if (['sales', 'billing', 'shipping'].includes(this.serviceType)) {
+                    return `${baseName} <span style="background: #dc3545; color: white; padding: 2px 6px; border-radius: 10px; font-size: 0.7rem; margin-left: 8px;">REQUIRED</span>`;
+                }
+                return baseName;
             }
         }
 
@@ -928,6 +944,157 @@
             return null;
         }
 
+        // Auto-detection configuration
+        const autoDetectConfig = {
+            enabled: true,
+            interval: 2000, // Check every 2 seconds
+            maxPortsToScan: 10, // Scan up to 10 ports per service type
+            knownInstances: new Set() // Track already detected instances
+        };
+
+        // Function to check if a service is running on a specific port
+        async function checkServicePort(serviceType, port) {
+            const hubEndpoints = {
+                billing: '/loghub',
+                sales: '/saleshub',
+                shipping: '/shippinghub',
+                clientui: '/clientuihub'
+            };
+
+            try {
+                const testConnection = new signalR.HubConnectionBuilder()
+                    .withUrl(`http://localhost:${port}${hubEndpoints[serviceType]}`)
+                    .withAutomaticReconnect([0, 0, 1000]) // Quick retry pattern
+                    .build();
+
+                // Set a timeout for connection attempt
+                const timeoutPromise = new Promise((_, reject) => {
+                    setTimeout(() => reject(new Error('Connection timeout')), 1000);
+                });
+
+                const connectionPromise = testConnection.start();
+                
+                await Promise.race([connectionPromise, timeoutPromise]);
+                await testConnection.stop();
+                return true;
+            } catch (error) {
+                return false;
+            }
+        }
+
+        // Function to scan for new service instances
+        async function scanForServices() {
+            if (!autoDetectConfig.enabled) return;
+
+            for (const [serviceType, basePort] of Object.entries(basePorts)) {
+                if (serviceType === 'clientui') continue; // Skip ClientUI as it's single instance
+
+                for (let i = 0; i < autoDetectConfig.maxPortsToScan; i++) {
+                    const port = basePort + i;
+                    const instanceKey = `${serviceType}_${port}`;
+
+                    // Check if service is running on this port
+                    const isRunning = await checkServicePort(serviceType, port);
+                    
+                    if (isRunning) {
+                        // Mark as known
+                        if (!autoDetectConfig.knownInstances.has(instanceKey)) {
+                            console.log(`Detected new ${serviceType} instance on port ${port}`);
+                            autoDetectConfig.knownInstances.add(instanceKey);
+
+                            // Check if this instance already exists in our UI
+                            const group = serviceGroups[serviceType];
+                            let instanceExists = false;
+                            
+                            if (group) {
+                                instanceExists = group.instances.some(inst => 
+                                    inst.url === `http://localhost:${port}`
+                                );
+                            }
+
+                            if (!instanceExists) {
+                                // Add the new instance (group should already exist from default setup)
+                                const instanceNumber = i + 1;
+                                const serviceName = `${serviceType.charAt(0).toUpperCase() + serviceType.slice(1)} #${instanceNumber}`;
+                                const serviceUrl = `http://localhost:${port}`;
+                                
+                                // If this is the first detected instance and we already have a default instance,
+                                // update the existing one instead of adding a new one
+                                const group = serviceGroups[serviceType];
+                                if (group && group.instances.length === 1 && !group.instances[0].isConnected) {
+                                    const existingInstance = group.instances[0];
+                                    if (existingInstance.url === serviceUrl) {
+                                        // Same URL - just try to connect
+                                        setTimeout(() => {
+                                            existingInstance.connect();
+                                        }, 500);
+                                    } else {
+                                        // Different URL - update the existing instance
+                                        existingInstance.url = serviceUrl;
+                                        existingInstance.name = serviceName;
+                                        group.updateUI();
+                                        setTimeout(() => {
+                                            existingInstance.connect();
+                                        }, 500);
+                                    }
+                                } else {
+                                    // Add as a new instance
+                                    const instance = group.addInstance(serviceName, serviceUrl);
+                                    
+                                    // Auto-connect to the detected instance
+                                    setTimeout(() => {
+                                        instance.connect();
+                                    }, 500);
+                                }
+                            }
+                        }
+                    } else {
+                        // Service is not running - remove from known instances if it was there
+                        if (autoDetectConfig.knownInstances.has(instanceKey)) {
+                            console.log(`${serviceType} instance on port ${port} is no longer running`);
+                            autoDetectConfig.knownInstances.delete(instanceKey);
+                            
+                            // Update connection status if instance exists in UI
+                            const group = serviceGroups[serviceType];
+                            if (group) {
+                                const instance = group.instances.find(inst => 
+                                    inst.url === `http://localhost:${port}`
+                                );
+                                if (instance && instance.isConnected) {
+                                    // The instance will handle disconnect through its connection events
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Start auto-detection
+        let autoDetectInterval = null;
+        
+        function startAutoDetection() {
+            if (!autoDetectInterval) {
+                // Do an initial scan
+                scanForServices();
+                
+                // Then scan periodically
+                autoDetectInterval = setInterval(() => {
+                    scanForServices();
+                }, autoDetectConfig.interval);
+                
+                console.log('Auto-detection started');
+            }
+        }
+
+        function stopAutoDetection() {
+            if (autoDetectInterval) {
+                clearInterval(autoDetectInterval);
+                autoDetectInterval = null;
+                console.log('Auto-detection stopped');
+            }
+        }
+
         // Instance counters for each service type
         const instanceCounters = {
             billing: 0,
@@ -987,13 +1154,32 @@
 
         // Add default services
         document.addEventListener('DOMContentLoaded', () => {
-            // Add ClientUI (single instance)
+            // Add at least one instance of each service type as required for the full solution
             addServiceInstance('clientui');
-            
-            // Add initial instances of other services
             addServiceInstance('sales');
             addServiceInstance('billing');
             addServiceInstance('shipping');
+            
+            // Start auto-detection to find additional instances
+            startAutoDetection();
+            
+            // Setup auto-detect toggle
+            const autoDetectToggle = document.getElementById('autoDetectToggle');
+            const autoDetectStatus = document.getElementById('autoDetectStatus');
+            
+            autoDetectToggle.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    autoDetectConfig.enabled = true;
+                    startAutoDetection();
+                    autoDetectStatus.textContent = 'Active';
+                    autoDetectStatus.style.background = '#28a745';
+                } else {
+                    autoDetectConfig.enabled = false;
+                    stopAutoDetection();
+                    autoDetectStatus.textContent = 'Paused';
+                    autoDetectStatus.style.background = '#ffc107';
+                }
+            });
         });
 
         // Keyboard shortcuts (applies to all active instances)
