@@ -1,8 +1,9 @@
 using Messages;
+using Microsoft.Extensions.Logging;
 
 namespace ClientUI;
 
-public class SimulatedCustomers(IMessageSession messageSession)
+public class SimulatedCustomers(IMessageSession messageSession, ILogger<SimulatedCustomers>? logger = null)
 {
     public void WriteState(TextWriter output)
     {
@@ -54,14 +55,19 @@ public class SimulatedCustomers(IMessageSession messageSession)
         }
     }
 
-    Task PlaceSingleOrder(CancellationToken cancellationToken)
+    async Task PlaceSingleOrder(CancellationToken cancellationToken)
     {
         var placeOrderCommand = new PlaceOrder
         {
             OrderId = Guid.NewGuid().ToString()
         };
 
-        return messageSession.Send(placeOrderCommand, cancellationToken);
+        logger?.LogInformation("🟠 CLIENTUI: Sending PlaceOrder command for OrderId: {OrderId}", placeOrderCommand.OrderId);
+        Console.WriteLine($"🟠 CLIENTUI: Customer placing order {placeOrderCommand.OrderId}");
+
+        await messageSession.Send(placeOrderCommand, cancellationToken);
+        
+        logger?.LogInformation("🟠 CLIENTUI: Successfully sent PlaceOrder command for OrderId: {OrderId}", placeOrderCommand.OrderId);
     }
 
     DateTime nextReset;

@@ -76,7 +76,8 @@ builder.UseNServiceBus(endpointConfiguration);
 builder.Services.AddSingleton<SimulatedCustomers>(provider => 
 {
     var messageSession = provider.GetRequiredService<IMessageSession>();
-    return new SimulatedCustomers(messageSession);
+    var logger = provider.GetRequiredService<ILogger<SimulatedCustomers>>();
+    return new SimulatedCustomers(messageSession, logger);
 });
 
 // Build the application

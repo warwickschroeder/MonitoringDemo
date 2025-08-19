@@ -32,15 +32,16 @@
 
         .services-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            grid-template-columns: 1fr 1fr;
             gap: 30px;
             max-width: 1800px;
-            margin: 0 auto;
+            margin: 30px auto;
         }
 
         .service-card {
             background: white;
             border-radius: 12px;
+            min-width: 500px;
             overflow: hidden;
             box-shadow: 0 10px 30px rgba(0,0,0,0.2);
             transition: transform 0.3s ease;
@@ -238,6 +239,84 @@
             transform: scale(1.1);
             box-shadow: 0 8px 30px rgba(0,0,0,0.4);
         }
+
+        .flow-indicator {
+            text-align: center;
+            color: #667eea;
+            font-size: 2rem;
+            font-weight: bold;
+            margin: 20px 0;
+            animation: pulse-flow 2s infinite;
+        }
+
+        .message-flow-info {
+            background: rgba(102, 126, 234, 0.1);
+            border: 2px solid #667eea;
+            border-radius: 8px;
+            padding: 10px 15px;
+            margin: 10px 0;
+            font-size: 0.85rem;
+            color: #4a5568;
+        }
+
+        .message-flow-info .flow-step {
+            display: inline-block;
+            background: #667eea;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin: 2px 4px;
+        }
+
+        @keyframes pulse-flow {
+            0%, 100% { 
+                opacity: 1; 
+                transform: translateY(0);
+            }
+            50% { 
+                opacity: 0.6; 
+                transform: translateY(-5px);
+            }
+        }
+
+        .monitoring-section {
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            margin: 30px auto;
+            max-width: 1800px;
+        }
+
+        .monitoring-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .monitoring-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .monitoring-iframe {
+            width: 100%;
+            height: 800px;
+            border: none;
+            display: block;
+        }
+
+        .iframe-loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+            font-size: 1.1rem;
+        }
     </style>
 </head>
 <body>
@@ -246,8 +325,27 @@
         <p>Real-time monitoring and control for distributed services</p>
     </div>
 
+    <div class="monitoring-section">
+        <div class="monitoring-header">
+            <span class="monitoring-title">📊 ServicePulse Endpoint Metrics</span>
+            <a href="http://10.0.10.10:9090/#/monitoring" target="_blank" style="color: white; text-decoration: none;">
+                🔗 Open in New Tab
+            </a>
+        </div>
+        <div class="iframe-loading" id="iframeLoading">
+            Loading ServicePulse monitoring dashboard...
+        </div>
+        <iframe 
+            src="http://10.0.10.10:9090/#/monitoring" 
+            class="monitoring-iframe" 
+            id="servicePulseFrame"
+            onload="document.getElementById('iframeLoading').style.display='none';"
+            onerror="document.getElementById('iframeLoading').innerHTML='Failed to load ServicePulse. Please check if the service is running at http://10.0.10.10:9090';">
+        </iframe>
+    </div>
+
     <div class="services-grid" id="servicesGrid">
-        <!-- Service cards will be dynamically added here -->
+        <!-- Service cards will be added here in 2x2 grid -->
     </div>
 
     <button class="add-service-btn" onclick="addNewService()">+</button>
@@ -276,6 +374,38 @@
                     return '/clientuihub';
                 }
                 return '/loghub'; // default fallback
+            }
+
+            getMessageFlowInfo() {
+                if (this.serviceType === 'clientui') {
+                    return `
+                        <div class="message-flow-info">
+                            📤 <strong>Sends:</strong> <span class="flow-step">PlaceOrder</span> → Sales
+                        </div>
+                    `;
+                } else if (this.serviceType === 'sales') {
+                    return `
+                        <div class="message-flow-info">
+                            📥 <strong>Receives:</strong> <span class="flow-step">PlaceOrder</span> from ClientUI<br>
+                            📤 <strong>Publishes:</strong> <span class="flow-step">OrderPlaced</span> → Billing, Shipping
+                        </div>
+                    `;
+                } else if (this.serviceType === 'billing') {
+                    return `
+                        <div class="message-flow-info">
+                            📥 <strong>Receives:</strong> <span class="flow-step">OrderPlaced</span> from Sales<br>
+                            📤 <strong>Publishes:</strong> <span class="flow-step">OrderBilled</span> → Shipping
+                        </div>
+                    `;
+                } else if (this.serviceType === 'shipping') {
+                    return `
+                        <div class="message-flow-info">
+                            📥 <strong>Receives:</strong> <span class="flow-step">OrderPlaced</span> from Sales<br>
+                            📥 <strong>Receives:</strong> <span class="flow-step">OrderBilled</span> from Billing
+                        </div>
+                    `;
+                }
+                return '';
             }
 
             getControlButtons() {
@@ -311,6 +441,7 @@
                         <span class="service-name">${this.name}</span>
                         <span class="connection-badge disconnected" id="${this.containerId}-status">Disconnected</span>
                     </div>
+                    ${this.getMessageFlowInfo()}
                     <div class="service-config">
                         <div class="config-row">
                             <span class="config-label">URL:</span>
@@ -575,6 +706,8 @@
             const card = document.createElement('div');
             card.className = 'service-card';
             card.id = containerId;
+            
+            // Add card to the services grid
             document.getElementById('servicesGrid').appendChild(card);
 
             // Create and initialize service monitor
@@ -587,17 +720,18 @@
 
         // Add default services
         document.addEventListener('DOMContentLoaded', () => {
-            const billingService = addNewService('Billing Service', 'http://localhost:5050', 'billing');
-            const salesService = addNewService('Sales Service', 'http://localhost:5051', 'sales');
-            const shippingService = addNewService('Shipping Service', 'http://localhost:5052', 'shipping');
+            // Add services in requested order: ClientUI, Sales, Billing, Shipping (2x2 grid)
             const clientUIService = addNewService('ClientUI Service', 'http://localhost:5053', 'clientui');
+            const salesService = addNewService('Sales Service', 'http://localhost:5051', 'sales');
+            const billingService = addNewService('Billing Service', 'http://localhost:5050', 'billing');
+            const shippingService = addNewService('Shipping Service', 'http://localhost:5052', 'shipping');
             
             // Auto-connect after a short delay
             setTimeout(() => {
-                billingService.connect();
-                salesService.connect();
-                shippingService.connect();
                 clientUIService.connect();
+                salesService.connect();
+                billingService.connect();
+                shippingService.connect();
             }, 1000);
         });
 
