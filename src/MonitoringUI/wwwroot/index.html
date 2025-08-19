@@ -48,10 +48,59 @@
             overflow: hidden;
             box-shadow: 0 10px 30px rgba(0,0,0,0.2);
             transition: transform 0.3s ease;
+            position: relative;
         }
 
         .service-card:hover {
             transform: translateY(-5px);
+        }
+
+        .instance-tabs {
+            display: flex;
+            background: #f8f9fa;
+            border-bottom: 2px solid #dee2e6;
+            overflow-x: auto;
+        }
+
+        .instance-tab {
+            padding: 8px 16px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            color: #666;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+            font-size: 0.9rem;
+        }
+
+        .instance-tab:hover {
+            background: #e9ecef;
+        }
+
+        .instance-tab.active {
+            background: white;
+            color: #667eea;
+            border-bottom: 2px solid #667eea;
+            margin-bottom: -2px;
+        }
+
+        .instance-content {
+            display: none;
+        }
+
+        .instance-content.active {
+            display: block;
+        }
+
+        .instance-indicator {
+            background: #667eea;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin-left: 8px;
         }
 
         .service-header {
@@ -397,15 +446,117 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.0/dist/browser/signalr.min.js"></script>
     <script>
-        class ServiceMonitor {
-            constructor(name, url, containerId, serviceType = 'billing') {
+        // Service groups to manage stacked instances
+        const serviceGroups = {
+            clientui: null,
+            sales: null,
+            billing: null,
+            shipping: null
+        };
+
+        class ServiceGroup {
+            constructor(serviceType, containerId) {
+                this.serviceType = serviceType;
+                this.containerId = containerId;
+                this.instances = [];
+                this.activeInstanceId = null;
+            }
+
+            addInstance(name, url) {
+                const instanceId = `${this.serviceType}_${this.instances.length + 1}`;
+                const instance = new ServiceInstance(name, url, instanceId, this.serviceType, this);
+                this.instances.push(instance);
+                
+                if (this.instances.length === 1) {
+                    this.activeInstanceId = instanceId;
+                }
+                
+                this.updateUI();
+                return instance;
+            }
+
+            setActiveInstance(instanceId) {
+                this.activeInstanceId = instanceId;
+                this.updateUI();
+            }
+
+            updateUI() {
+                const container = document.getElementById(this.containerId);
+                if (!container) return;
+
+                // Create tabs for instances if more than one
+                let tabsHtml = '';
+                if (this.instances.length > 1) {
+                    tabsHtml = '<div class="instance-tabs">';
+                    this.instances.forEach((instance, index) => {
+                        const isActive = instance.instanceId === this.activeInstanceId;
+                        const status = instance.isConnected ? '🟢' : '🔴';
+                        tabsHtml += `
+                            <button class="instance-tab ${isActive ? 'active' : ''}" 
+                                    onclick="serviceGroups['${this.serviceType}'].setActiveInstance('${instance.instanceId}')">
+                                Instance ${index + 1} ${status}
+                            </button>
+                        `;
+                    });
+                    tabsHtml += '</div>';
+                }
+
+                // Create content for each instance
+                let contentHtml = '';
+                this.instances.forEach(instance => {
+                    const isActive = instance.instanceId === this.activeInstanceId;
+                    contentHtml += `
+                        <div class="instance-content ${isActive ? 'active' : ''}" id="content_${instance.instanceId}">
+                            ${instance.getHTML()}
+                        </div>
+                    `;
+                });
+
+                container.innerHTML = `
+                    <div class="service-header">
+                        <span class="service-name">${this.getServiceDisplayName()}</span>
+                        <span class="connection-badge ${this.getActiveInstance()?.isConnected ? 'connected' : 'disconnected'}" 
+                              id="${this.containerId}-status">
+                            ${this.getActiveInstance()?.isConnected ? 'Connected' : 'Disconnected'}
+                        </span>
+                    </div>
+                    ${tabsHtml}
+                    ${contentHtml}
+                `;
+
+                // Re-bind the instance after updating HTML
+                this.instances.forEach(instance => {
+                    instance.rebindEvents();
+                });
+            }
+
+            getActiveInstance() {
+                return this.instances.find(i => i.instanceId === this.activeInstanceId);
+            }
+
+            getServiceDisplayName() {
+                const names = {
+                    clientui: 'ClientUI Service',
+                    sales: 'Sales Service',
+                    billing: 'Billing Service',
+                    shipping: 'Shipping Service'
+                };
+                return names[this.serviceType] || this.serviceType;
+            }
+        }
+
+        class ServiceInstance {
+            constructor(name, url, instanceId, serviceType, serviceGroup) {
                 this.name = name;
                 this.url = url;
-                this.containerId = containerId;
+                this.instanceId = instanceId;
                 this.serviceType = serviceType;
+                this.serviceGroup = serviceGroup;
                 this.connection = null;
                 this.maxLines = 500;
                 this.isConnected = false;
+                this.consoleLines = [];
+                this.stateText = 'Not connected';
             }
 
             getHubEndpoint() {
@@ -419,6 +570,56 @@
                     return '/clientuihub';
                 }
                 return '/loghub'; // default fallback
+            }
+
+            getHTML() {
+                return `
+                    ${this.getMessageFlowInfo()}
+                    <div class="service-config">
+                        <div class="config-row">
+                            <span class="config-label">URL:</span>
+                            <input type="text" class="config-input" id="${this.instanceId}-url" value="${this.url}" />
+                        </div>
+                    </div>
+                    <div class="service-controls">
+                        <div class="control-buttons">
+                            <button class="control-btn btn-connect" onclick="getInstanceById('${this.instanceId}').connect()">Connect</button>
+                            <button class="control-btn btn-disconnect" onclick="getInstanceById('${this.instanceId}').disconnect()" disabled>Disconnect</button>
+                        </div>
+                        <div class="control-buttons" id="${this.instanceId}-controls">
+                            ${this.getControlButtons()}
+                            <button class="control-btn btn-clear" onclick="getInstanceById('${this.instanceId}').clearConsole()">Clear</button>
+                        </div>
+                        <div class="status-display" id="${this.instanceId}-state">${this.stateText}</div>
+                    </div>
+                    <div class="console-container">
+                        <div class="console-header">
+                            <span>Console Output - ${this.name}</span>
+                            <span id="${this.instanceId}-lines">${this.consoleLines.length} lines</span>
+                        </div>
+                        <div class="console-output" id="${this.instanceId}-console">
+                            ${this.consoleLines.map(line => `<div class="console-line">${line}</div>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            rebindEvents() {
+                // Update console display
+                const consoleElement = document.getElementById(`${this.instanceId}-console`);
+                if (consoleElement) {
+                    consoleElement.innerHTML = this.consoleLines.map(line => `<div class="console-line">${line}</div>`).join('');
+                    consoleElement.scrollTop = consoleElement.scrollHeight;
+                }
+                
+                // Update state display
+                const stateElement = document.getElementById(`${this.instanceId}-state`);
+                if (stateElement) {
+                    stateElement.textContent = this.stateText;
+                }
+                
+                // Update buttons
+                this.updateButtons();
             }
 
             getMessageFlowInfo() {
@@ -456,66 +657,32 @@
             getControlButtons() {
                 if (this.serviceType === 'billing') {
                     return `
-                        <button class="control-btn btn-increase" onclick="services['${this.containerId}'].increaseFailureRate()" disabled>Increase (F)</button>
-                        <button class="control-btn btn-decrease" onclick="services['${this.containerId}'].decreaseFailureRate()" disabled>Decrease (S)</button>
+                        <button class="control-btn btn-increase" onclick="getInstanceById('${this.instanceId}').increaseFailureRate()" disabled>Increase (F)</button>
+                        <button class="control-btn btn-decrease" onclick="getInstanceById('${this.instanceId}').decreaseFailureRate()" disabled>Decrease (S)</button>
                     `;
                 } else if (this.serviceType === 'sales') {
                     return `
-                        <button class="control-btn btn-increase" onclick="services['${this.containerId}'].processMessagesFaster()" disabled>Faster (F)</button>
-                        <button class="control-btn btn-decrease" onclick="services['${this.containerId}'].processMessagesSlower()" disabled>Slower (S)</button>
+                        <button class="control-btn btn-increase" onclick="getInstanceById('${this.instanceId}').processMessagesFaster()" disabled>Faster (F)</button>
+                        <button class="control-btn btn-decrease" onclick="getInstanceById('${this.instanceId}').processMessagesSlower()" disabled>Slower (S)</button>
                     `;
                 } else if (this.serviceType === 'shipping') {
                     return `
-                        <button class="control-btn btn-increase" onclick="services['${this.containerId}'].processMessagesFaster()" disabled>Faster (F)</button>
-                        <button class="control-btn btn-decrease" onclick="services['${this.containerId}'].processMessagesSlower()" disabled>Slower (S)</button>
-                        <button class="control-btn btn-clear" onclick="services['${this.containerId}'].toggleDegradationSimulation()" disabled>Toggle Degradation (D)</button>
+                        <button class="control-btn btn-increase" onclick="getInstanceById('${this.instanceId}').processMessagesFaster()" disabled>Faster (F)</button>
+                        <button class="control-btn btn-decrease" onclick="getInstanceById('${this.instanceId}').processMessagesSlower()" disabled>Slower (S)</button>
+                        <button class="control-btn btn-clear" onclick="getInstanceById('${this.instanceId}').toggleDegradationSimulation()" disabled>Toggle Degradation (D)</button>
                     `;
                 } else if (this.serviceType === 'clientui') {
                     return `
-                        <button class="control-btn btn-increase" onclick="services['${this.containerId}'].increaseTraffic()" disabled>Increase Traffic (F)</button>
-                        <button class="control-btn btn-decrease" onclick="services['${this.containerId}'].decreaseTraffic()" disabled>Decrease Traffic (S)</button>
+                        <button class="control-btn btn-increase" onclick="getInstanceById('${this.instanceId}').increaseTraffic()" disabled>Increase Traffic (F)</button>
+                        <button class="control-btn btn-decrease" onclick="getInstanceById('${this.instanceId}').decreaseTraffic()" disabled>Decrease Traffic (S)</button>
                     `;
                 }
                 return '';
             }
 
-            createUI() {
-                const container = document.getElementById(this.containerId);
-                container.innerHTML = `
-                    <div class="service-header">
-                        <span class="service-name">${this.name}</span>
-                        <span class="connection-badge disconnected" id="${this.containerId}-status">Disconnected</span>
-                    </div>
-                    ${this.getMessageFlowInfo()}
-                    <div class="service-config">
-                        <div class="config-row">
-                            <span class="config-label">URL:</span>
-                            <input type="text" class="config-input" id="${this.containerId}-url" value="${this.url}" />
-                        </div>
-                    </div>
-                    <div class="service-controls">
-                        <div class="control-buttons">
-                            <button class="control-btn btn-connect" onclick="services['${this.containerId}'].connect()">Connect</button>
-                            <button class="control-btn btn-disconnect" onclick="services['${this.containerId}'].disconnect()" disabled>Disconnect</button>
-                        </div>
-                        <div class="control-buttons" id="${this.containerId}-controls">
-                            ${this.getControlButtons()}
-                            <button class="control-btn btn-clear" onclick="services['${this.containerId}'].clearConsole()">Clear</button>
-                        </div>
-                        <div class="status-display" id="${this.containerId}-state">Not connected</div>
-                    </div>
-                    <div class="console-container">
-                        <div class="console-header">
-                            <span>Console Output - ${this.name}</span>
-                            <span id="${this.containerId}-lines">0 lines</span>
-                        </div>
-                        <div class="console-output" id="${this.containerId}-console"></div>
-                    </div>
-                `;
-            }
 
             async connect() {
-                const urlInput = document.getElementById(`${this.containerId}-url`);
+                const urlInput = document.getElementById(`${this.instanceId}-url`);
                 this.url = urlInput.value;
                 
                 if (!this.url) {
@@ -537,7 +704,9 @@
                     });
 
                     this.connection.on("StateUpdate", (state) => {
-                        document.getElementById(`${this.containerId}-state`).textContent = state;
+                        this.stateText = state;
+                        const stateElement = document.getElementById(`${this.instanceId}-state`);
+                        if (stateElement) stateElement.textContent = state;
                     });
 
                     this.connection.onclose(() => {
@@ -675,61 +844,72 @@
             }
 
             clearConsole() {
-                const console = document.getElementById(`${this.containerId}-console`);
-                console.innerHTML = '';
+                this.consoleLines = [];
+                const consoleElement = document.getElementById(`${this.instanceId}-console`);
+                if (consoleElement) {
+                    consoleElement.innerHTML = '';
+                }
                 this.updateLineCount();
             }
 
             appendToConsole(message) {
-                const console = document.getElementById(`${this.containerId}-console`);
-                const line = document.createElement('div');
-                line.className = 'console-line';
-                line.textContent = message;
-                console.appendChild(line);
-
+                this.consoleLines.push(message);
+                
                 // Keep only the last maxLines
-                while (console.children.length > this.maxLines) {
-                    console.removeChild(console.firstChild);
+                while (this.consoleLines.length > this.maxLines) {
+                    this.consoleLines.shift();
                 }
-
-                // Auto-scroll to bottom
-                console.scrollTop = console.scrollHeight;
+                
+                const consoleElement = document.getElementById(`${this.instanceId}-console`);
+                if (consoleElement) {
+                    const line = document.createElement('div');
+                    line.className = 'console-line';
+                    line.textContent = message;
+                    consoleElement.appendChild(line);
+                    
+                    // Keep only the last maxLines in DOM
+                    while (consoleElement.children.length > this.maxLines) {
+                        consoleElement.removeChild(consoleElement.firstChild);
+                    }
+                    
+                    // Auto-scroll to bottom
+                    consoleElement.scrollTop = consoleElement.scrollHeight;
+                }
+                
                 this.updateLineCount();
             }
 
             updateLineCount() {
-                const console = document.getElementById(`${this.containerId}-console`);
-                const lineCount = document.getElementById(`${this.containerId}-lines`);
+                const lineCount = document.getElementById(`${this.instanceId}-lines`);
                 if (lineCount) {
-                    lineCount.textContent = `${console.children.length} lines`;
+                    lineCount.textContent = `${this.consoleLines.length} lines`;
                 }
             }
 
             updateStatus(status) {
-                const badge = document.getElementById(`${this.containerId}-status`);
-                if (badge) {
-                    badge.className = `connection-badge ${status}`;
-                    badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
-                }
+                // Update the group's UI to reflect status change
+                this.serviceGroup.updateUI();
             }
 
             updateButtons() {
-                const container = document.getElementById(this.containerId);
-                const connectBtn = container.querySelector('.btn-connect');
-                const disconnectBtn = container.querySelector('.btn-disconnect');
-                const increaseBtn = container.querySelector('.btn-increase');
-                const decreaseBtn = container.querySelector('.btn-decrease');
-                const clearBtns = container.querySelectorAll('.btn-clear');
+                const contentDiv = document.getElementById(`content_${this.instanceId}`);
+                if (!contentDiv) return;
+                
+                const connectBtn = contentDiv.querySelector('.btn-connect');
+                const disconnectBtn = contentDiv.querySelector('.btn-disconnect');
+                const increaseBtn = contentDiv.querySelector('.btn-increase');
+                const decreaseBtn = contentDiv.querySelector('.btn-decrease');
+                const clearBtns = contentDiv.querySelectorAll('.btn-clear');
 
                 if (this.isConnected) {
-                    connectBtn.disabled = true;
-                    disconnectBtn.disabled = false;
+                    if (connectBtn) connectBtn.disabled = true;
+                    if (disconnectBtn) disconnectBtn.disabled = false;
                     if (increaseBtn) increaseBtn.disabled = false;
                     if (decreaseBtn) decreaseBtn.disabled = false;
                     clearBtns.forEach(btn => btn.disabled = false);
                 } else {
-                    connectBtn.disabled = false;
-                    disconnectBtn.disabled = true;
+                    if (connectBtn) connectBtn.disabled = false;
+                    if (disconnectBtn) disconnectBtn.disabled = true;
                     if (increaseBtn) increaseBtn.disabled = true;
                     if (decreaseBtn) decreaseBtn.disabled = true;
                     clearBtns.forEach(btn => btn.disabled = true);
@@ -737,30 +917,15 @@
             }
         }
 
-        // Global services registry
-        const services = {};
-        let serviceCounter = 0;
-
-        function addNewService(name = null, url = null, serviceType = 'billing') {
-            serviceCounter++;
-            const serviceName = name || `Service ${serviceCounter}`;
-            const serviceUrl = url || 'http://localhost:5050';
-            const containerId = `service-${serviceCounter}`;
-
-            // Create service card
-            const card = document.createElement('div');
-            card.className = 'service-card';
-            card.id = containerId;
-            
-            // Add card to the services grid
-            document.getElementById('servicesGrid').appendChild(card);
-
-            // Create and initialize service monitor
-            const monitor = new ServiceMonitor(serviceName, serviceUrl, containerId, serviceType);
-            monitor.createUI();
-            services[containerId] = monitor;
-
-            return monitor;
+        // Helper to get instance by ID
+        function getInstanceById(instanceId) {
+            for (const group of Object.values(serviceGroups)) {
+                if (group) {
+                    const instance = group.instances.find(i => i.instanceId === instanceId);
+                    if (instance) return instance;
+                }
+            }
+            return null;
         }
 
         // Instance counters for each service type
@@ -780,6 +945,22 @@
         };
 
         function addServiceInstance(serviceType) {
+            // Create service group if it doesn't exist
+            if (!serviceGroups[serviceType]) {
+                const containerId = `service-${serviceType}`;
+                
+                // Create service card
+                const card = document.createElement('div');
+                card.className = 'service-card';
+                card.id = containerId;
+                
+                // Add card to the services grid
+                document.getElementById('servicesGrid').appendChild(card);
+                
+                // Create service group
+                serviceGroups[serviceType] = new ServiceGroup(serviceType, containerId);
+            }
+            
             const counter = instanceCounters[serviceType];
             let serviceName, serviceUrl;
             
@@ -790,18 +971,18 @@
                 instanceCounters[serviceType]++;
                 const instanceNumber = instanceCounters[serviceType];
                 const port = basePorts[serviceType] + instanceNumber - 1;
-                serviceName = `${serviceType.charAt(0).toUpperCase() + serviceType.slice(1)} Service #${instanceNumber}`;
+                serviceName = `${serviceType.charAt(0).toUpperCase() + serviceType.slice(1)} #${instanceNumber}`;
                 serviceUrl = `http://localhost:${port}`;
             }
             
-            const service = addNewService(serviceName, serviceUrl, serviceType);
+            const instance = serviceGroups[serviceType].addInstance(serviceName, serviceUrl);
             
             // Auto-connect after a short delay
             setTimeout(() => {
-                service.connect();
+                instance.connect();
             }, 500);
             
-            return service;
+            return instance;
         }
 
         // Add default services
@@ -815,36 +996,45 @@
             addServiceInstance('shipping');
         });
 
-        // Keyboard shortcuts (applies to all connected services)
+        // Keyboard shortcuts (applies to all active instances)
         document.addEventListener('keydown', function(event) {
             if (event.key === 'f' || event.key === 'F') {
-                Object.values(services).forEach(service => {
-                    if (service.isConnected) {
-                        if (service.serviceType === 'billing') {
-                            service.increaseFailureRate();
-                        } else if (service.serviceType === 'sales' || service.serviceType === 'shipping') {
-                            service.processMessagesFaster();
-                        } else if (service.serviceType === 'clientui') {
-                            service.increaseTraffic();
+                Object.values(serviceGroups).forEach(group => {
+                    if (group) {
+                        const activeInstance = group.getActiveInstance();
+                        if (activeInstance && activeInstance.isConnected) {
+                            if (activeInstance.serviceType === 'billing') {
+                                activeInstance.increaseFailureRate();
+                            } else if (activeInstance.serviceType === 'sales' || activeInstance.serviceType === 'shipping') {
+                                activeInstance.processMessagesFaster();
+                            } else if (activeInstance.serviceType === 'clientui') {
+                                activeInstance.increaseTraffic();
+                            }
                         }
                     }
                 });
             } else if (event.key === 's' || event.key === 'S') {
-                Object.values(services).forEach(service => {
-                    if (service.isConnected) {
-                        if (service.serviceType === 'billing') {
-                            service.decreaseFailureRate();
-                        } else if (service.serviceType === 'sales' || service.serviceType === 'shipping') {
-                            service.processMessagesSlower();
-                        } else if (service.serviceType === 'clientui') {
-                            service.decreaseTraffic();
+                Object.values(serviceGroups).forEach(group => {
+                    if (group) {
+                        const activeInstance = group.getActiveInstance();
+                        if (activeInstance && activeInstance.isConnected) {
+                            if (activeInstance.serviceType === 'billing') {
+                                activeInstance.decreaseFailureRate();
+                            } else if (activeInstance.serviceType === 'sales' || activeInstance.serviceType === 'shipping') {
+                                activeInstance.processMessagesSlower();
+                            } else if (activeInstance.serviceType === 'clientui') {
+                                activeInstance.decreaseTraffic();
+                            }
                         }
                     }
                 });
             } else if (event.key === 'd' || event.key === 'D') {
-                Object.values(services).forEach(service => {
-                    if (service.isConnected && service.serviceType === 'shipping') {
-                        service.toggleDegradationSimulation();
+                Object.values(serviceGroups).forEach(group => {
+                    if (group) {
+                        const activeInstance = group.getActiveInstance();
+                        if (activeInstance && activeInstance.isConnected && activeInstance.serviceType === 'shipping') {
+                            activeInstance.toggleDegradationSimulation();
+                        }
                     }
                 });
             }
