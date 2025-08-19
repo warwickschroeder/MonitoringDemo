@@ -1,27 +1,23 @@
 ﻿using Billing;
 using Messages;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Shared;
 using System.Diagnostics;
 using System.Text.Json;
 
 const string EndpointName = "Billing";
 
-LoggingUtils.ConfigureLogging(EndpointName);
-
 // Get the name of the current process
 string currentProcessName = Process.GetCurrentProcess().ProcessName;
-
-// Get all processes with that name
 Process[] runningInstances = Process.GetProcessesByName(currentProcessName);
-
-// The number of instances is the length of the array
 int instanceCount = runningInstances.Length;
-
 var instanceId = DeterministicGuid.Create(EndpointName, instanceCount++);
 var instanceName = $"{EndpointName} - {instanceId}";
 Console.Title = instanceName;
 
+// Configure the endpoint
 var endpointConfiguration = new EndpointConfiguration(EndpointName);
 endpointConfiguration.LimitMessageProcessingConcurrencyTo(4);
 
@@ -58,37 +54,46 @@ metrics.SendMetricDataToServiceControl(
 var simulationEffects = new SimulationEffects();
 endpointConfiguration.RegisterComponents(cc => cc.AddSingleton(simulationEffects));
 
-var endpointInstance = await Endpoint.Start(endpointConfiguration);
+// Set up the generic host and register NServiceBus
+var builder = Host.CreateApplicationBuilder(args);
+builder.UseNServiceBus(endpointConfiguration);
 
-RunUserInterfaceLoop(simulationEffects);
+var host = builder.Build();
+await host.StartAsync();
 
-await endpointInstance.Stop();
+// Get the required services from the host
+var messageSession = host.Services.GetRequiredService<IMessageSession>();
+var logger = host.Services.GetRequiredService<ILogger<Program>>();
+var ct = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
 
-void RunUserInterfaceLoop(SimulationEffects state)
+Console.WriteLine("Billing Endpoint");
+Console.WriteLine("Press F to increase the simulated failure rate");
+Console.WriteLine("Press S to decrease the simulated failure rate");
+Console.WriteLine("Press [CTRL+C] to exit");
+
+
+while (!ct.IsCancellationRequested)
 {
-    while (true)
+    if (!Console.KeyAvailable)
     {
-        Console.Clear();
-        Console.WriteLine("Billing Endpoint");
-        Console.WriteLine("Press F to increase the simulated failure rate");
-        Console.WriteLine("Press S to decrease the simulated failure rate");
-        Console.WriteLine("Press ESC to quit");
-        Console.WriteLine();
-
-        state.WriteState(Console.Out);
-
-        var input = Console.ReadKey(true);
-
-        switch (input.Key)
-        {
-            case ConsoleKey.F:
-                state.IncreaseFailureRate();
-                break;
-            case ConsoleKey.S:
-                state.DecreaseFailureRate();
-                break;
-            case ConsoleKey.Escape:
-                return;
-        }
+        // Wait a short time before checking again
+        await Task.Delay(100, CancellationToken.None);
+        continue;
     }
+
+    var input = Console.ReadKey(true);
+
+    switch (input.Key)
+    {
+        case ConsoleKey.F:
+            simulationEffects.IncreaseFailureRate();
+            break;
+        case ConsoleKey.S:
+            simulationEffects.DecreaseFailureRate();
+            break;
+    }
+
+    simulationEffects.WriteState(Console.Out);
 }
+
+await host.StopAsync();
