@@ -600,7 +600,15 @@
     <div class="load-balancing-section">
         <div class="load-balancing-header">
             <span class="load-balancing-title">⚖️ Load Balancing Overview</span>
-            <span style="font-size: 0.9rem; opacity: 0.9;">Message distribution across instances</span>
+            <div style="display: flex; align-items: center; gap: 15px;">
+                <span style="font-size: 0.9rem; opacity: 0.9;">Message distribution across instances</span>
+                <button onclick="resetAllServiceMetrics()" 
+                        style="background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.3); color: white; padding: 6px 12px; border-radius: 15px; font-size: 0.8rem; cursor: pointer; transition: all 0.3s ease;"
+                        onmouseover="this.style.background='rgba(255,255,255,0.3)'"
+                        onmouseout="this.style.background='rgba(255,255,255,0.2)'">
+                    🔄 Reset All Metrics
+                </button>
+            </div>
         </div>
         <div class="load-balancing-content" id="loadBalancingContent">
             <div class="service-load-overview" id="serviceLoadOverview">
@@ -644,10 +652,24 @@
                 
                 if (this.instances.length === 1) {
                     this.activeInstanceId = instanceId;
+                } else {
+                    // When adding a new instance, reset metrics for all instances in this group
+                    // to provide a fair comparison starting point
+                    this.resetAllMetrics();
                 }
                 
                 this.updateUI();
                 return instance;
+            }
+
+            resetAllMetrics() {
+                console.log(`Resetting metrics for all ${this.serviceType} instances due to new instance added`);
+                this.instances.forEach(instance => {
+                    instance.resetMetrics();
+                });
+                
+                // Update the display immediately
+                updateLoadBalancingDisplay();
             }
 
             setActiveInstance(instanceId) {
@@ -1107,6 +1129,29 @@
                 updateLoadBalancingDisplay();
             }
 
+            resetMetrics() {
+                console.log(`Resetting metrics for instance ${this.name}`);
+                
+                // Reset all metrics to zero
+                this.metrics = {
+                    messagesProcessed: 0,
+                    averageProcessingTime: 0,
+                    lastMessageTime: null,
+                    messagesPerSecond: 0,
+                    errorCount: 0,
+                    successCount: 0
+                };
+                
+                // Clear metrics history
+                this.metricsHistory = [];
+                
+                // Reset start time
+                this.startTime = Date.now();
+                
+                // Add a message to console about the reset
+                this.appendToConsole(`📊 Metrics reset due to new instance joining ${this.serviceType} service group`);
+            }
+
             updateLineCount() {
                 const lineCount = document.getElementById(`${this.instanceId}-lines`);
                 if (lineCount) {
@@ -1269,6 +1314,24 @@
             };
         }
 
+        // Manual reset function for all service metrics
+        function resetAllServiceMetrics() {
+            console.log('Manually resetting all service metrics');
+            
+            Object.values(serviceGroups).forEach(group => {
+                if (group) {
+                    group.resetAllMetrics();
+                }
+            });
+            
+            // Show confirmation message
+            const originalTitle = document.querySelector('.load-balancing-title').textContent;
+            document.querySelector('.load-balancing-title').textContent = '⚖️ Load Balancing Overview - Metrics Reset! ✓';
+            setTimeout(() => {
+                document.querySelector('.load-balancing-title').textContent = originalTitle;
+            }, 2000);
+        }
+
         // Auto-detection configuration
         const autoDetectConfig = {
             enabled: true,
@@ -1363,7 +1426,7 @@
                                         }, 500);
                                     }
                                 } else {
-                                    // Add as a new instance
+                                    // Add as a new instance (this will trigger metric reset for all instances in the group)
                                     const instance = group.addInstance(serviceName, serviceUrl);
                                     
                                     // Auto-connect to the detected instance
